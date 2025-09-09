@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Công cụ Tính điểm & Quy đổi Voucher</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Calm Corporate -->
+    <!-- Application Structure Plan: The new SPA structure is designed as a multi-step, form-based wizard to handle the added complexity of customer tiers and transaction types from the source data. The user flow is now: Tier Selection -> Transaction Type Selection -> Value Input -> Calculation -> Results & Visualization. This logical, step-by-step approach ensures the correct multipliers are applied, preventing user error and making the complex rules easily understandable. It also introduces a more visually organized redemption section with clear separation between available and target rewards. The addition of a "current points" input field makes the tool more flexible and personalizable for the user's specific situation. -->
+    <!-- Visualization & Content Choices: 
+    - Tier and Transaction Selection: Goal=Inform/Organize, Method=Dropdowns, Interaction=User Selection, Justification=Simplifies a complex set of rules into a digestible, guided input process.
+    - Calculated Points Summary: Goal=Inform, Method=Dynamic Text, Interaction=N/A, Justification=Directly communicates key metrics in a prominent, easy-to-read format. The display now combines new points with existing points for a total score.
+    - Points vs. Redemption Goals: Goal=Compare/Inspire, Method=Horizontal Bar Chart (Chart.js Canvas), Interaction=Hover, Justification=Visually compares the user's total score against a curated list of premium rewards, providing a tangible sense of progress and motivation towards high-value goals.
+    - Voucher List: Goal=Organize/Inform, Method=HTML Grid of Cards with Filters/Search, Interaction=Filter/Search/Click to Redeem, Justification=The complete list of all vouchers is now shown and made easily consumable via a new, dynamic filtering and search system, enhancing transparency and user experience. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8f9fa;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 700px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 350px;
+        }
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 350px;
+            }
+        }
+        .fade-in {
+            animation: fadeIn 0.5s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 12px 24px;
+            border-radius: 8px;
+            color: white;
+            z-index: 1000;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.3s, visibility 0.3s;
+        }
+        .toast.show {
+            opacity: 1;
+            visibility: visible;
+        }
+        .hidden-input {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.3s ease-in-out;
+        }
+        .visible-input {
+            max-height: 100px; /* Adjust based on content */
+        }
+        .filter-btn.active {
+            background-color: #1d4ed8;
+            color: white;
+        }
+    </style>
+    <script src="vouchers_data.js"></script>
+</head>
+<body class="text-gray-800">
+
+    <div class="container mx-auto max-w-5xl p-4 sm:p-6 lg:p-8">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-900">Công cụ Tính điểm & Quy đổi Voucher</h1>
+            <p class="mt-2 text-lg text-gray-600">Nhập thông tin giao dịch để tính điểm và khám phá các phần thưởng.</p>
+        </header>
+
+        <main>
+            <section id="input-section" class="bg-white p-6 md:p-8 rounded-xl shadow-md border border-gray-200">
+                <h2 class="text-2xl font-semibold mb-6">Thông tin Giao dịch</h2>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                        <label for="customer-tier" class="block text-sm font-medium text-gray-700 mb-2">Phân hạng Khách hàng</label>
+                        <select id="customer-tier" class="w-full px-4 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition">
+                        </select>
+                    </div>
+                    <div>
+                        <label for="transaction-type" class="block text-sm font-medium text-gray-700 mb-2">Loại hình giao dịch</label>
+                        <select id="transaction-type" class="w-full px-4 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition">
+                        </select>
+                    </div>
+                </div>
+                <div class="mt-6">
+                     <label for="transaction-value" class="block text-sm font-medium text-gray-700 mb-2">Giá trị giao dịch (VNĐ)</label>
+                     <input type="text" id="transaction-value" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" placeholder="Ví dụ: 25,000,000">
+                </div>
+                <div id="days-input-container" class="mt-6 hidden-input">
+                    <label for="days-input" class="block text-sm font-medium text-gray-700 mb-2">Số ngày duy trì</label>
+                    <input type="number" id="days-input" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" placeholder="Ví dụ: 30" min="1">
+                </div>
+                <div class="mt-6">
+                     <label for="existing-points" class="block text-sm font-medium text-gray-700 mb-2">Điểm tích lũy hiện hữu (M-point)</label>
+                     <input type="text" id="existing-points" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" placeholder="Ví dụ: 100" value="0">
+                </div>
+                <div class="mt-8 text-center">
+                    <button id="calculate-btn" class="bg-blue-600 text-white font-bold py-3 px-8 rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-300 transition-transform transform hover:scale-105">
+                        Tính điểm
+                    </button>
+                </div>
+            </section>
+            
+            <div id="results-container" class="mt-10 hidden">
+                <section id="points-summary" class="bg-white p-6 md:p-8 rounded-xl shadow-md border border-gray-200 fade-in">
+                    <h2 class="text-2xl font-semibold mb-6 text-center">Kết quả tính điểm</h2>
+                    <div class="flex flex-col md:flex-row justify-around text-center">
+                        <div class="p-4">
+                            <p class="text-lg text-gray-600" id="bonus-points-label">Điểm Tích Lũy Bổ Sung</p>
+                            <p id="diem-tich-luy-bo-sung" class="text-4xl font-bold text-gray-900 mt-2">0</p>
+                        </div>
+                        <div class="p-4 border-t md:border-t-0 md:border-l border-gray-200">
+                            <p class="text-lg text-gray-600">Điểm Tích Lũy Dự Kiến Tháng</p>
+                            <p id="diem-tich-luy-du-kien-thang" class="text-4xl font-bold text-blue-600 mt-2">0</p>
+                        </div>
+                        <div class="p-4 border-t md:border-t-0 md:border-l border-gray-200">
+                            <p class="text-lg text-gray-600">Tổng Điểm Tích Lũy (M-point)</p>
+                            <p id="diem-tich-luy" class="text-4xl font-bold text-blue-600 mt-2">0</p>
+                        </div>
+                    </div>
+                </section>
+
+                <section id="chart-section" class="mt-8 bg-white p-6 md:p-8 rounded-xl shadow-md border border-gray-200 fade-in">
+                    <h2 class="text-2xl font-semibold mb-6 text-center">Mục tiêu quy đổi</h2>
+                    <p class="text-center text-gray-600 mb-4">Biểu đồ này giúp bạn so sánh điểm hiện tại với những voucher gần nhất, trong khoảng +/- 20,000 điểm.</p>
+                    <div class="chart-container">
+                        <canvas id="pointsChart"></canvas>
+                    </div>
+                </section>
+    
+                <section id="vouchers-section" class="mt-8 fade-in">
+                    <h2 class="text-2xl font-semibold mb-6 text-center">Danh sách Voucher có thể quy đổi</h2>
+                    <div id="voucher-filters" class="flex flex-wrap gap-2 mb-4">
+                        <button class="filter-btn bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-full hover:bg-gray-300 transition active" data-filter="all">Tất cả</button>
+                        <button class="filter-btn bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-full hover:bg-gray-300 transition" data-filter="0-points">Voucher 0 điểm</button>
+                        <button class="filter-btn bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-full hover:bg-gray-300 transition" data-filter="mass">Voucher Mass</button>
+                        <button class="filter-btn bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-full hover:bg-gray-300 transition" data-filter="premium">Voucher Premium</button>
+                        <input type="text" id="voucher-search" placeholder="Tìm kiếm voucher..." class="flex-grow px-4 py-2 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
+                    </div>
+                    <div id="vouchers-grid">
+                    </div>
+                </section>
+            </div>
+        </main>
+
+        <footer class="text-center mt-12 py-6 border-t border-gray-200">
+            <p class="text-gray-500">&copy; 2025 Công cụ Hỗ trợ Sales</p>
+        </footer>
+    </div>
+    
+    <div id="toast-notification" class="toast"></div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const tiers = ['Standard', 'Emerald', 'Upper Emerald', 'M-first'];
+            const transactionTypes = [
+                { name: 'Duy trì số dư tài khoản', id: 'balance' },
+                { name: 'Tiết kiệm Online', id: 'online_saving' },
+                { name: 'Giao dịch ngoại tệ (USD)', id: 'forex_usd' },
+                { name: 'Giao dịch ngoại tệ (Non-USD)', id: 'forex_non_usd' },
+                { name: 'Thanh toán hóa đơn', id: 'bill_payment' },
+                { name: 'Khoản vay Tín chấp', id: 'loan_unsecured' },
+                { name: 'Khoản vay Thế chấp', id: 'loan_secured' },
+                { name: 'Khoản vay Khác', id: 'loan_other' },
+                { name: 'Mua bảo hiểm qua MSB', id: 'insurance' },
+                { name: 'Quét mã QR (MSB to MSB)', id: 'qr_msb' },
+                { name: 'Quét mã QR (MSB to non-MSB)', id: 'qr_non_msb' },
+                { name: 'Chi tiêu qua thẻ ghi nợ', id: 'debit_card' }
+            ];
+
+            const pointsLookup = {
+                'balance': [
+                    { value: 5000000, points: { 'Standard': 10, 'Emerald': 20, 'Upper Emerald': 30, 'M-first': 40 } },
+                    { value: 20000000, points: { 'Standard': 75, 'Emerald': 100, 'Upper Emerald': 125, 'M-first': 150 } },
+                    { value: 50000000, points: { 'Standard': 150, 'Emerald': 200, 'Upper Emerald': 250, 'M-first': 300 } },
+                    { value: 100000000, points: { 'Standard': 175, 'Emerald': 250, 'Upper Emerald': 300, 'M-first': 350 } },
+                    { value: 200000000, points: { 'Standard': 250, 'Emerald': 300, 'Upper Emerald': 350, 'M-first': 400 } }
+                ],
+                'online_saving': [
+                    { value: 7000000, points: { 'Standard': 100, 'Emerald': 150, 'Upper Emerald': 200, 'M-first': 300 } },
+                    { value: 10000000, points: { 'Standard': 150, 'Emerald': 200, 'Upper Emerald': 250, 'M-first': 350 } },
+                    { value: 20000000, points: { 'Standard': 200, 'Emerald': 250, 'Upper Emerald': 300, 'M-first': 400 } },
+                    { value: 50000000, points: { 'Standard': 300, 'Emerald': 350, 'Upper Emerald': 400, 'M-first': 600 } },
+                    { value: 100000000, points: { 'Standard': 400, 'Emerald': 500, 'Upper Emerald': 600, 'M-first': 700 } },
+                    { value: 500000000, points: { 'Standard': 500, 'Emerald': 700, 'Upper Emerald': 850, 'M-first': 1000 } }
+                ],
+                'forex_usd': [
+                    { value: 50000, points: { 'Standard': 100, 'Emerald': 150, 'Upper Emerald': 200, 'M-first': 250 } },
+                    { value: 100000, points: { 'Standard': 200, 'Emerald': 300, 'Upper Emerald': 400, 'M-first': 500 } },
+                    { value: 200000, points: { 'Standard': 300, 'Emerald': 400, 'Upper Emerald': 500, 'M-first': 600 } }
+                ],
+                'forex_non_usd': [
+                    { value: 200000000, points: { 'Standard': 50, 'Emerald': 75, 'Upper Emerald': 100, 'M-first': 150 } },
+                    { value: 500000000, points: { 'Standard': 100, 'Emerald': 150, 'Upper Emerald': 200, 'M-first': 300 } }
+                ],
+                'bill_payment': [{ rate: 10000, pointsPerUnit: { 'Standard': 10, 'Emerald': 15, 'Upper Emerald': 20, 'M-first': 40 }, maxPoints: 5000 }],
+                'loan_unsecured': [{ value: 100000000, points: { 'Standard': 50, 'Emerald': 75, 'Upper Emerald': 100, 'M-first': 150 } }],
+                'loan_secured': [{ value: 500000000, points: { 'Standard': 50, 'Emerald': 75, 'Upper Emerald': 100, 'M-first': 150 } }],
+                'loan_other': [{ value: 20000000, points: { 'Standard': 50, 'Emerald': 75, 'Upper Emerald': 100, 'M-first': 150 } }],
+                'insurance': [{ value: 50000000, points: { 'Standard': 50, 'Emerald': 75, 'Upper Emerald': 100, 'M-first': 150 } }],
+                'qr_msb': [{ rate: 10000, pointsPerUnit: { 'Standard': 20, 'Emerald': 40, 'Upper Emerald': 80, 'M-first': 100 } }],
+                'qr_non_msb': [{ rate: 10000, pointsPerUnit: { 'Standard': 40, 'Emerald': 60, 'Upper Emerald': 100, 'M-first': 120 } }],
+                'debit_card': [{ rate: 10000, pointsPerUnit: { 'Standard': 40, 'Emerald': 50, 'Upper Emerald': 60, 'M-first': 70 }, maxPoints: 10000 }]
+            };
+            
+            
+            
+            const customerTierSelect = document.getElementById('customer-tier');
+            const transactionTypeSelect = document.getElementById('transaction-type');
+            const transactionValueInput = document.getElementById('transaction-value');
+            const daysInputContainer = document.getElementById('days-input-container');
+            const daysInput = document.getElementById('days-input');
+            const existingPointsInput = document.getElementById('existing-points');
+            const calculateBtn = document.getElementById('calculate-btn');
+            const resultsContainer = document.getElementById('results-container');
+            const bonusPointsLabel = document.getElementById('bonus-points-label');
+            const diemTichLuyBoSungEl = document.getElementById('diem-tich-luy-bo-sung');
+            const diemTichLuyDuKienThangEl = document.getElementById('diem-tich-luy-du-kien-thang');
+            const diemTichLuyEl = document.getElementById('diem-tich-luy');
+            const vouchersGrid = document.getElementById('vouchers-grid');
+            const chartCtx = document.getElementById('pointsChart').getContext('2d');
+            const filterButtons = document.querySelectorAll('.filter-btn');
+            const voucherSearchInput = document.getElementById('voucher-search');
+            let pointsChart;
+            let currentFilter = 'all';
+            let currentSearchQuery = '';
+
+            function init() {
+                tiers.forEach(tier => {
+                    const option = document.createElement('option');
+                    option.value = tier;
+                    option.textContent = tier;
+                    customerTierSelect.appendChild(option);
+                });
+
+                transactionTypes.forEach(type => {
+                    const option = document.createElement('option');
+                    option.value = type.id;
+                    option.textContent = type.name;
+                    transactionTypeSelect.appendChild(option);
+                });
+
+                transactionValueInput.addEventListener('input', formatCurrencyInput);
+                existingPointsInput.addEventListener('input', formatCurrencyInput);
+                calculateBtn.addEventListener('click', calculateAndDisplay);
+                transactionTypeSelect.addEventListener('change', toggleDaysInput);
+                voucherSearchInput.addEventListener('input', (e) => {
+                    currentSearchQuery = e.target.value.toLowerCase();
+                    updateVouchersUI(parseCurrency(diemTichLuyEl.textContent));
+                });
+                
+                filterButtons.forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        filterButtons.forEach(b => b.classList.remove('active'));
+                        btn.classList.add('active');
+                        currentFilter = btn.dataset.filter;
+                        updateVouchersUI(parseCurrency(diemTichLuyEl.textContent));
+                    });
+                });
+
+                toggleDaysInput();
+                updateVouchersUI(0);
+            }
+
+            function toggleDaysInput() {
+                const selectedType = transactionTypeSelect.value;
+                if (selectedType === 'balance') {
+                    daysInputContainer.classList.remove('hidden-input');
+                    daysInputContainer.classList.add('visible-input');
+                } else {
+                    daysInputContainer.classList.remove('visible-input');
+                    daysInputContainer.classList.add('hidden-input');
+                }
+            }
+
+            function formatCurrencyInput(e) {
+                let value = e.target.value.replace(/[^0-9]/g, '');
+                if (value) {
+                    e.target.value = new Intl.NumberFormat('vi-VN').format(value);
+                } else {
+                    e.target.value = '';
+                }
+            }
+            
+            function parseCurrency(value) {
+                return parseInt(value.replace(/[^0-9]/g, ''), 10) || 0;
+            }
+
+            function calculateAndDisplay() {
+                const value = parseCurrency(transactionValueInput.value);
+                const existingPoints = parseCurrency(existingPointsInput.value);
+                const tier = customerTierSelect.value;
+                const typeId = transactionTypeSelect.value;
+                
+                if (value === 0 && typeId !== 'balance' && typeId !== 'online_saving' && typeId.indexOf('forex') === -1 && typeId.indexOf('loan') === -1 && typeId !== 'insurance') {
+                    showToast('Vui lòng nhập giá trị giao dịch hợp lệ.', 'error');
+                    return;
+                }
+                
+                let diemTichLuyBoSung = 0;
+                let diemTichLuyDuKienThang = 0;
+                const rules = pointsLookup[typeId];
+
+                if (rules) {
+                    if (typeId === 'balance') {
+                        const days = parseInt(daysInput.value, 10) || 0;
+                        if (days === 0) {
+                            showToast('Vui lòng nhập số ngày duy trì.', 'error');
+                            return;
+                        }
+                        let pointsPerDay = 0;
+                        const sortedRules = rules.sort((a,b) => a.value - b.value);
+                        for (const rule of sortedRules) {
+                            if (value >= rule.value) {
+                                pointsPerDay = rule.points[tier] || 0;
+                            } else {
+                                break;
+                            }
+                        }
+                        diemTichLuyBoSung = pointsPerDay * days;
+                        diemTichLuyDuKienThang = pointsPerDay * 30;
+                        bonusPointsLabel.textContent = 'Điểm Tích Lũy Bổ Sung (Dự kiến theo ngày)';
+                    } else if (rules[0].rate) {
+                        const rule = rules[0];
+                        const pointsPerUnit = rule.pointsPerUnit[tier];
+                        if (pointsPerUnit) {
+                           diemTichLuyBoSung = Math.floor(value / rule.rate) * pointsPerUnit;
+                        }
+                        if (rule.maxPoints) {
+                            diemTichLuyBoSung = Math.min(diemTichLuyBoSung, rule.maxPoints);
+                            diemTichLuyDuKienThang = diemTichLuyBoSung;
+                            bonusPointsLabel.textContent = 'Điểm Tích Lũy Bổ Sung (Giới hạn tháng)';
+                        } else {
+                            diemTichLuyDuKienThang = diemTichLuyBoSung;
+                            bonusPointsLabel.textContent = 'Điểm Tích Lũy Bổ Sung';
+                        }
+                    } else {
+                        const sortedRules = rules.sort((a,b) => a.value - b.value);
+                        for (const rule of sortedRules) {
+                            if (value >= rule.value) {
+                                diemTichLuyBoSung = rule.points[tier] || 0;
+                            } else {
+                                break;
+                            }
+                        }
+                        diemTichLuyDuKienThang = diemTichLuyBoSung;
+                        bonusPointsLabel.textContent = 'Điểm Tích Lũy Bổ Sung';
+                    }
+                }
+                
+                const totalPoints = existingPoints + diemTichLuyBoSung;
+                
+                updateResultsUI(diemTichLuyBoSung, diemTichLuyDuKienThang, totalPoints);
+                updateVouchersUI(totalPoints);
+                updateChart(totalPoints);
+                
+                resultsContainer.classList.remove('hidden');
+                setTimeout(() => {
+                    resultsContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 100);
+            }
+            
+            function updateResultsUI(diemTichLuyBoSung, diemTichLuyDuKienThang, totalPoints) {
+                diemTichLuyBoSungEl.textContent = new Intl.NumberFormat('vi-VN').format(diemTichLuyBoSung);
+                diemTichLuyDuKienThangEl.textContent = new Intl.NumberFormat('vi-VN').format(diemTichLuyDuKienThang);
+                diemTichLuyEl.textContent = new Intl.NumberFormat('vi-VN').format(totalPoints);
+            }
+
+            function updateVouchersUI(currentPoints) {
+                let filteredVouchers = allVouchers;
+
+                if (currentFilter !== 'all') {
+                    if (currentFilter === '0-points') {
+                        filteredVouchers = filteredVouchers.filter(v => v.points === 0);
+                    } else if (currentFilter === 'mass') {
+                        filteredVouchers = filteredVouchers.filter(v => v.type === 'Mass' && v.points > 0);
+                    } else if (currentFilter === 'premium') {
+                        filteredVouchers = filteredVouchers.filter(v => v.type === 'Premium');
+                    }
+                }
+
+                if (currentSearchQuery) {
+                    filteredVouchers = filteredVouchers.filter(v => v.name.toLowerCase().includes(currentSearchQuery));
+                }
+
+                const zeroPointVouchers = filteredVouchers.filter(v => v.points === 0).sort((a, b) => a.name.localeCompare(b.name));
+                const otherVouchers = filteredVouchers.filter(v => v.points > 0).sort((a, b) => a.points - b.points);
+
+                const sortedVouchers = [...zeroPointVouchers, ...otherVouchers];
+
+                vouchersGrid.innerHTML = '';
+                vouchersGrid.className = 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4';
+                
+                if (sortedVouchers.length > 0) {
+                    sortedVouchers.forEach(voucher => {
+                        const isRedeemable = currentPoints >= voucher.points;
+                        const cardClass = isRedeemable ? 'border-green-300' : 'opacity-60 border-gray-200';
+                        const buttonClass = isRedeemable ? 'bg-green-500 text-white hover:bg-green-600' : 'bg-gray-200 text-gray-500 cursor-not-allowed';
+                        const pointsNeeded = Math.round(voucher.points) - currentPoints;
+                        const buttonText = isRedeemable ? 'Đổi Voucher' : (pointsNeeded > 0 ? `Thiếu ${new Intl.NumberFormat('vi-VN').format(pointsNeeded)} điểm` : 'Đổi Voucher');
+                        
+                        const card = `
+                            <div class="bg-white p-3 rounded-xl border ${cardClass} shadow-sm transition-all text-center flex flex-col items-center">
+                                <p class="text-3xl">${voucher.icon}</p>
+                                <h3 class="font-semibold text-sm mt-2 line-clamp-2">${voucher.name}</h3>
+                                <div class="mt-1 flex-grow">
+                                    <p class="font-bold text-lg ${isRedeemable ? 'text-green-600' : 'text-gray-700'}">${new Intl.NumberFormat('vi-VN').format(Math.round(voucher.points))}</p>
+                                    <p class="text-xs text-gray-500">điểm</p>
+                                </div>
+                                <div class="mt-2 w-full">
+                                    <button 
+                                        class="w-full py-1.5 px-2 rounded-lg font-semibold text-xs transition ${buttonClass}"
+                                        ${isRedeemable ? `onclick="redeemVoucher('${voucher.name}')"` : 'disabled'}
+                                    >
+                                        ${buttonText}
+                                    </button>
+                                </div>
+                            </div>
+                        `;
+                        vouchersGrid.innerHTML += card;
+                    });
+                } else {
+                    vouchersGrid.innerHTML = `<p class="text-center text-gray-500">Không có voucher nào trong danh sách.</p>`;
+                }
+            }
+
+            function updateChart(currentPoints) {
+                const range = 20000;
+                const filteredVouchers = allVouchers.filter(v => v.points > 0 && Math.abs(v.points - currentPoints) <= range)
+                                                   .sort((a, b) => Math.abs(a.points - currentPoints) - Math.abs(b.points - currentPoints))
+                                                   .slice(0, 10);
+                
+                const labels = ['Điểm của bạn', ...filteredVouchers.map(v => v.name)];
+                const dataPoints = [currentPoints, ...filteredVouchers.map(v => Math.round(v.points))];
+                const colors = ['#3B82F6', ...Array(filteredVouchers.length).fill('#9CA3AF')];
+
+                if (pointsChart) {
+                    pointsChart.destroy();
+                }
+
+                pointsChart = new Chart(chartCtx, {
+                    type: 'bar',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Điểm',
+                            data: dataPoints,
+                            backgroundColor: colors,
+                            borderColor: colors.map(c => c + 'B3'),
+                            borderWidth: 1,
+                            borderRadius: 5
+                        }]
+                    },
+                    options: {
+                        indexAxis: 'y',
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                display: false
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    label: function(context) {
+                                        return `${context.dataset.label}: ${new Intl.NumberFormat('vi-VN').format(context.raw)} điểm`;
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                beginAtZero: true,
+                                title: {
+                                    display: true,
+                                    text: 'Số điểm'
+                                }
+                            },
+                            y: {
+                                ticks: {
+                                    callback: function(value, index, values) {
+                                        const label = this.getLabelForValue(value);
+                                        return label.length > 20 ? label.substring(0, 20) + '...' : label;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            window.redeemVoucher = function(voucherName) {
+                showToast(`Bạn đã đổi thành công "${voucherName}"!`, 'success');
+            }
+            
+            function showToast(message, type = 'success') {
+                const toast = document.getElementById('toast-notification');
+                toast.textContent = message;
+                toast.className = 'toast show';
+                if (type === 'success') {
+                    toast.classList.add('bg-green-500');
+                } else {
+                    toast.classList.add('bg-red-500');
+                }
+                
+                setTimeout(() => {
+                    toast.className = 'toast';
+                }, 3000);
+            }
+            
+            function updateResultsUI(diemTichLuyBoSung, diemTichLuyDuKienThang, totalPoints) {
+                diemTichLuyBoSungEl.textContent = new Intl.NumberFormat('vi-VN').format(diemTichLuyBoSung);
+                diemTichLuyDuKienThangEl.textContent = new Intl.NumberFormat('vi-VN').format(diemTichLuyDuKienThang);
+                diemTichLuyEl.textContent = new Intl.NumberFormat('vi-VN').format(totalPoints);
+            }
+
+            init();
+        });
+    </script>
+</body>
+</html>
